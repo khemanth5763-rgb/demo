@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Advanced Job Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: Arial; margin: 30px; background: #f4f6f8; }
+    h1 { margin-bottom: 10px; }
+
+    input, select, button {
+      padding: 8px;
+      margin: 5px;
+    }
+
+    .container { display: flex; gap: 30px; flex-wrap: wrap; }
+
+    table {
+      width: 100%;
+      margin-top: 15px;
+      border-collapse: collapse;
+      background: white;
+    }
+
+    th, td {
+      padding: 10px;
+      border: 1px solid #ddd;
+    }
+
+    th { background: #222; color: white; }
+
+    .stats {
+      display: flex;
+      gap: 20px;
+      margin: 15px 0;
+    }
+
+    .card {
+      background: white;
+      padding: 15px;
+      border-radius: 8px;
+      min-width: 120px;
+      text-align: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+
+    canvas { max-width: 400px; }
+
+  </style>
+</head>
+<body>
+
+<h1>📊 Advanced Job Tracker</h1>
+
+<!-- FORM -->
+<div>
+  <input id="company" placeholder="Company">
+  <input id="role" placeholder="Role">
+  <input type="date" id="date">
+  <input type="date" id="followUp">
+  
+  <select id="status">
+    <option>Applied</option>
+    <option>Interview</option>
+    <option>Offer</option>
+    <option>Rejected</option>
+  </select>
+
+  <select id="priority">
+    <option>Low</option>
+    <option>Medium</option>
+    <option>High</option>
+  </select>
+
+  <input id="notes" placeholder="Notes">
+
+  <button onclick="saveJob()">Save</button>
+</div>
+
+<!-- FILTERS -->
+<div>
+  <input id="search" placeholder="Search..." oninput="renderJobs()">
+
+  <select id="filterStatus" onchange="renderJobs()">
+    <option value="">All Status</option>
+    <option>Applied</option>
+    <option>Interview</option>
+    <option>Offer</option>
+    <option>Rejected</option>
+  </select>
+
+  <button onclick="exportCSV()">Export CSV</button>
+  <div class="card" id="successRate">Success Rate: 0%</div>
+</div>
+
+<!-- STATS -->
+<div class="stats">
+  <div class="card" id="total"></div>
+  <div class="card" id="interviews"></div>
+  <div class="card" id="offers"></div>
+</div>
+
+<!-- TABLE -->
+<table id="jobTable"></table>
+
+<!-- CHARTS -->
+<div class="container">
+  <canvas id="pieChart"></canvas>
+  <canvas id="barChart"></canvas>
+</div>
+
+<script>
+let jobs = JSON.parse(localStorage.getItem("jobs")) || [];
+let editIndex = -1;
+let pieChart, barChart;
+
+function saveToStorage() {
+  localStorage.setItem("jobs", JSON.stringify(jobs));
+}
+
+function saveJob() {
+  const job = {
+    company: company.value,
+    role: role.value,
+    date: date.value,
+    followUp: followUp.value,
+    status: status.value,
+    priority: priority.value,
+    notes: notes.value
+  };
+
+  if (editIndex === -1) jobs.push(job);
+  else { jobs[editIndex] = job; editIndex = -1; }
+
+  clearForm();
+  saveToStorage();
+  renderJobs();
+}
+
+function renderJobs() {
+  const table = document.getElementById("jobTable");
+  const search = document.getElementById("search").value.toLowerCase();
+  const filter = document.getElementById("filterStatus").value;
+
+  let filtered = jobs.filter(j =>
+    (!filter || j.status === filter) &&
+    (j.company.toLowerCase().includes(search) ||
+     j.role.toLowerCase().includes(search))
+  );
+
+  table.innerHTML = `
+    <tr>
+      <th>Company</th><th>Role</th><th>Date</th>
+      <th>Status</th><th>Priority</th><th>Follow-up</th>
+      <th>Actions</th>
+    </tr>
+  `;
+
+  filtered.forEach((job, index) => {
+    table.innerHTML += `
+      <tr>
+        <td>${job.company}</td>
+        <td>${job.role}</td>
+        <td>${job.date || ""}</td>
+        <td>
+          <select onchange="quickUpdate(${index}, this.value)">
+            <option ${job.status=="Applied"?"selected":""}>Applied</option>
+            <option ${job.status=="Interview"?"selected":""}>Interview</option>
+            <option ${job.status=="Offer"?"selected":""}>Offer</option>
+            <option ${job.status=="Rejected"?"selected":""}>Rejected</option>
+          </select>
+        </td>
+        <td>${job.priority}</td>
+        <td>${job.followUp || ""}</td>
+        <td>
+          <button onclick="editJob(${index})">Edit</button>
+          <button onclick="deleteJob(${index})">Delete</button>
+        </td>
+      </tr>
+    `;
+  });
+
+  updateStats();
+  updateCharts();
+}
+
+function quickUpdate(index, newStatus) {
+  jobs[index].status = newStatus;
+  saveToStorage();
+  renderJobs();
+}
+
+function editJob(i) {
+  let j = jobs[i];
+  company.value = j.company;
+  role.value = j.role;
+  date.value = j.date;
+  followUp.value = j.followUp;
+  status.value = j.status;
+  priority.value = j.priority;
+  notes.value = j.notes;
+  editIndex = i;
+}
+
+function deleteJob(i) {
+  jobs.splice(i,1);
+  saveToStorage();
+  renderJobs();
+}
+
+function clearForm() {
+  document.querySelectorAll("input").forEach(i => i.value="");
+}
+
+function updateStats() {
+  total.innerText = "Total: " + jobs.length;
+  interviews.innerText = "Interviews: " + jobs.filter(j=>j.status=="Interview").length;
+  offers.innerText = "Offers: " + jobs.filter(j=>j.status=="Offer").length;
+}
+
+function updateCharts() {
+  let counts = {Applied:0, Interview:0, Offer:0, Rejected:0};
+  jobs.forEach(j => counts[j.status]++);
+
+  if (pieChart) pieChart.destroy();
+  pieChart = new Chart(pieChartCanvas, {
+    type: 'pie',
+    data: {
+      labels: Object.keys(counts),
+      datasets: [{ data: Object.values(counts) }]
+    }
+  });
+
+  let byDate = {};
+  jobs.forEach(j => {
+    if (!j.date) return;
+    byDate[j.date] = (byDate[j.date] || 0) + 1;
+  });
+
+  if (barChart) barChart.destroy();
+  barChart = new Chart(barChartCanvas, {
+    type: 'bar',
+    data: {
+      labels: Object.keys(byDate),
+      datasets: [{ label: "Applications", data: Object.values(byDate) }]
+    }
+  });
+}
+
+function exportCSV() {
+  let csv = "Company,Role,Date,Status,Priority\n";
+  jobs.forEach(j => {
+    csv += `${j.company},${j.role},${j.date},${j.status},${j.priority}\n`;
+  });
+
+  let blob = new Blob([csv], { type: "text/csv" });
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "jobs.csv";
+  a.click();
+}
+
+renderJobs();
+function updateCharts() {
+
+  // STATUS PIE
+  let counts = {Applied:0, Interview:0, Offer:0, Rejected:0};
+  jobs.forEach(j => counts[j.status]++);
+
+  if (pieChart) pieChart.destroy();
+  pieChart = new Chart(document.getElementById("pieChart"), {
+    type: 'pie',
+    data: {
+      labels: Object.keys(counts),
+      datasets: [{
+        data: Object.values(counts),
+        backgroundColor: ["gray","orange","green","red"]
+      }]
+    }
+  });
+
+  // 📈 WEEKLY TRACKING
+  let weekly = {};
+
+  jobs.forEach(j => {
+    if (!j.date) return;
+
+    let d = new Date(j.date);
+    let week = `${d.getFullYear()}-W${Math.ceil(d.getDate()/7)}`;
+
+    weekly[week] = (weekly[week] || 0) + 1;
+  });
+
+  if (barChart) barChart.destroy();
+  barChart = new Chart(document.getElementById("barChart"), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(weekly),
+      datasets: [{
+        label: "Applications per Week",
+        data: Object.values(weekly),
+        backgroundColor: "blue"
+      }]
+    }
+  });
+
+  // 📊 SUCCESS RATE
+  let total = jobs.length;
+  let success = jobs.filter(j => j.status === "Interview" || j.status === "Offer").length;
+  let rate = total ? ((success / total) * 100).toFixed(1) : 0;
+
+  document.getElementById("successRate").innerText = "Success Rate: " + rate + "%";
+}
+</script>
+
+</body>
+</html>
